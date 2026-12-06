@@ -9,6 +9,15 @@ const manifest = JSON.parse(readFileSync(`${DIST}/manifest.json`, 'utf8'));
 const sha = (p) => createHash('sha256').update(readFileSync(p)).digest('hex');
 const errors = [];
 
+try {
+  const version = readFileSync(`${DIST}/VERSION`, 'utf8').trim();
+  if (manifest.version !== version) {
+    errors.push(`manifest.version ${manifest.version} does not match dist/VERSION ${version}`);
+  }
+} catch {
+  errors.push('dist/VERSION is missing');
+}
+
 for (const [rel, meta] of Object.entries(manifest.files)) {
   const abs = path.join(DIST, rel);
   let actual;

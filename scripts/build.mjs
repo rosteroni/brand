@@ -236,6 +236,10 @@ writeFileSync(`${raster}/og-1200x630.png`, render(readFileSync('src/svg/og-templ
 }
 
 /* ---------- 6. manifest ---------- */
+const version = process.env.BUILD_VERSION?.trim() || pkg.version;
+// Written before the walk so it is hashed into manifest.json and shipped in
+// the tarball. CI asserts dist/VERSION matches the version it stamped.
+writeFileSync(`${DIST}/VERSION`, `${version}\n`);
 const sha = (p) => createHash('sha256').update(readFileSync(p)).digest('hex');
 const files = {};
 (function walk(dir) {
@@ -249,8 +253,8 @@ const files = {};
 writeFileSync(
   `${DIST}/manifest.json`,
   JSON.stringify(
-    { name: pkg.name, version: pkg.version, generated: new Date().toISOString(), files },
+    { name: pkg.name, version, generated: new Date().toISOString(), files },
     null, 2
   ) + '\n'
 );
-console.log(`✔ build: ${Object.keys(files).length} files emitted for ${pkg.name}@${pkg.version}`);
+console.log(`✔ build: ${Object.keys(files).length} files emitted for ${pkg.name}@${version}`);

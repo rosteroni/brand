@@ -1,0 +1,48 @@
+{
+  "name": "@rosteroni/brand",
+  "version": "0.1.0",
+  "description": "Rosteroni brand assets and design tokens (SVG masters, platform derivatives, tokens)",
+  "license": "SEE LICENSE IN LICENSE",
+  "type": "module",
+  "homepage": "https://rosteroni.com",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rosteroni/brand.git"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org"
+  },
+  "engines": {
+    "node": ">=22.14.0"
+  },
+  "files": [
+    "dist",
+    "LICENSE",
+    "TRADEMARK.md",
+    "README.md"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/web/index.d.ts",
+      "default": "./dist/web/index.js"
+    },
+    "./tokens.css": "./dist/web/tokens.css",
+    "./tokens.json": "./dist/web/tokens.json",
+    "./tokens.js": "./dist/web/tokens.js",
+    "./svg/*": "./dist/web/svg/*",
+    "./raster/*": "./dist/raster/*",
+    "./ios/*": "./dist/ios/*",
+    "./android/*": "./dist/android/*",
+    "./manifest.json": "./dist/manifest.json"
+  },
+  "scripts": {
+    "validate": "node scripts/validate.mjs",
+    "build": "npm run validate && node scripts/build.mjs",
+    "verify": "node scripts/verify.mjs"
+  },
+  "devDependencies": {
+    "style-dictionary": "^5.8.0",
+    "@resvg/resvg-js": "^2.6.2"
+  }
+}

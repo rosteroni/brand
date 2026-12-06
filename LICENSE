@@ -1,0 +1,11 @@
+Copyright (c) 2026 Benjamin Becker
+
+All rights reserved.
+
+The Rosteroni name, logo, mascot, wordmark, and all brand assets in this
+repository are proprietary. No permission is granted to copy, modify,
+redistribute, or use them except as expressly allowed by TRADEMARK.md.
+
+Published artifacts (the @rosteroni/brand package and release assets) may be
+installed and used by downstream Rosteroni projects and by third parties
+solely to refer to the Rosteroni project, subject to TRADEMARK.md.

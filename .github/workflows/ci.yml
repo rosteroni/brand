@@ -1,0 +1,32 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags-ignore: ["brand-v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - run: npm ci
+      - name: Validate brand sources
+        run: npm run validate
+      - name: Build all platform derivatives
+        run: npm run build
+      - name: Verify manifest hashes
+        run: npm run verify
+      - uses: actions/upload-artifact@v5
+        with:
+          name: brand-dist
+          path: dist/
+          retention-days: 14

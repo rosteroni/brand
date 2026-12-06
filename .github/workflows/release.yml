@@ -1,0 +1,67 @@
+name: Release
+
+on:
+  push:
+    tags: ["brand-v*"]
+
+permissions:
+  contents: write   # create the GitHub Release
+  id-token: write   # OIDC for npm trusted publishing
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          registry-url: "https://registry.npmjs.org"
+          package-manager-cache: false
+
+      - run: npm ci
+
+      - name: Derive version from tag
+        run: |
+          VERSION="${GITHUB_REF_NAME#brand-v}"
+          node -e "const fs=require('fs');const p=JSON.parse(fs.readFileSync('package.json'));p.version=process.env.VERSION;fs.writeFileSync('package.json',JSON.stringify(p,null,2)+'\n')"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+        env:
+          VERSION: ${{ github.ref_name }}
+
+      - name: Validate
+        run: npm run validate
+
+      - name: Build
+        run: npm run build
+
+      - name: Verify manifest
+        run: npm run verify
+
+      # Trusted publishing: no NODE_AUTH_TOKEN, no secret. npm CLI exchanges the
+      # GitHub OIDC token for a short-lived publish token and attaches provenance.
+      - name: Publish to npm
+        run: npm publish
+
+      - name: Read the published version back
+        run: |
+          for i in 1 2 3 4 5 6; do
+            if npm view "@rosteroni/brand@${VERSION}" version 2>/dev/null; then exit 0; fi
+            sleep 6
+          done
+          echo "::error::published version not readable from the registry"
+          exit 1
+
+      - name: Assemble release assets
+        run: cd dist && zip -qr "../brand-${VERSION}.zip" . && cd ..
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "brand-v${VERSION}" \
+            "brand-${VERSION}.zip" \
+            "dist/manifest.json" \
+            --title "brand v${VERSION}" \
+            --generate-notes

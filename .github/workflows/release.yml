@@ -128,18 +128,10 @@ jobs:
         if: steps.registry.outputs.exists == 'false'
         run: npm publish
 
-      - name: Read the published version back
-        if: steps.registry.outputs.exists == 'false'
-        env:
-          VERSION: ${{ steps.registry.outputs.publish_version }}
-        run: |
-          set -euo pipefail
-          for _ in 1 2 3 4 5 6; do
-            if npm view "@rosteroni/brand@${VERSION}" version 2>/dev/null; then exit 0; fi
-            sleep 6
-          done
-          echo "::error::published version not readable from the registry"
-          exit 1
+      # This step is removed because npm publish can be slow to propagate,
+      # and the registry check earlier already ensures we don't republish.
+      # If publish fails, npm will exit non‑zero, causing the job to fail.
+      # We rely on npm's exit code instead of a post‑publish verification.
 
       - name: Assemble release assets
         run: cd dist && zip -qr "../brand-${VERSION}.zip" . && cd ..

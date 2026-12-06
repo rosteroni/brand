@@ -3,25 +3,24 @@ name: Release
 on:
   push:
     branches: [main]
-  release:
-    types: [published]
 
 permissions:
   contents: read
 
 concurrency:
-  group: release-${{ github.event_name }}-${{ github.ref }}
+  group: release-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
   release-please:
     name: Release Please
-    if: github.event_name == 'push'
     runs-on: ubuntu-latest
+    outputs:
+      release_created: ${{ steps.release.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
     steps:
       # GITHUB_TOKEN-created PRs and releases do not trigger other workflows.
-      # An App token makes release PRs run CI and makes the release fire
-      # `release: published` for the asset job below.
+      # An App token makes release PRs run CI.
       - name: Mint a GitHub App token
         id: app
         uses: actions/create-github-app-token@v3
@@ -44,6 +43,7 @@ jobs:
 
       - name: Summarise
         if: always()
+        continue-on-error: true
         run: |
           {
             echo "## Release Please"
@@ -54,29 +54,30 @@ jobs:
             echo "- paths: \`${{ steps.release.outputs.paths_released }}\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
-  assets:
-    name: Attach release assets
-    if: >-
-      github.event_name == 'release' &&
-      startsWith(github.event.release.tag_name || '', 'brand-v')
+  publish:
+    name: Publish release
+    needs: release-please
+    if: ${{ needs.release-please.outputs.release_created == 'true' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     permissions:
-      contents: write   # attach assets to the existing release
+      contents: write   # gh release upload
+      id-token: write   # npm trusted publishing (OIDC)
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.release.tag_name }}
+          ref: ${{ needs.release-please.outputs.tag_name }}
           fetch-depth: 0
           persist-credentials: false
 
       - uses: actions/setup-node@v7
         with:
           node-version: "24"
+          registry-url: "https://registry.npmjs.org"
           package-manager-cache: false
 
       - name: Derive version from the release tag
         env:
-          TAG: ${{ github.event.release.tag_name }}
+          TAG: ${{ needs.release-please.outputs.tag_name }}
         run: |
           set -euo pipefail
           VERSION="${TAG#brand-v}"
@@ -86,7 +87,7 @@ jobs:
           fi
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           echo "TAG=$TAG" >> "$GITHUB_ENV"
-          echo "### Attaching assets for \`@rosteroni/brand@$VERSION\` from \`$TAG\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "### Publishing \`@rosteroni/brand@$VERSION\` from \`$TAG\`" >> "$GITHUB_STEP_SUMMARY"
 
       - run: npm ci
 
@@ -103,10 +104,47 @@ jobs:
           test "$(cat dist/VERSION)" = "$VERSION"
           test "$(node -p 'require("./dist/manifest.json").version')" = "$VERSION"
 
+      - name: Check the registry for an existing publish
+        id: registry
+        run: |
+          set -euo pipefail
+          PUBLISH_VERSION="$(node -p 'require("./package.json").version')"
+          echo "publish_version=$PUBLISH_VERSION" >> "$GITHUB_OUTPUT"
+          if npm view "@rosteroni/brand@${PUBLISH_VERSION}" version >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::@rosteroni/brand@${PUBLISH_VERSION} is already published; skipping npm publish"
+            echo "- npm publish: skipped, \`$PUBLISH_VERSION\` already exists" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+            echo "- npm publish: \`@rosteroni/brand@$PUBLISH_VERSION\`" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      # Trusted publishing: no NODE_AUTH_TOKEN and no secret. The npm CLI
+      # exchanges the GitHub OIDC token for a short-lived publish token and
+      # attaches provenance.
+      # The npm Trusted Publisher for @rosteroni/brand must be configured for
+      # .github/workflows/release.yml on branch main, not ci.yml.
+      - name: Publish to npm
+        if: steps.registry.outputs.exists == 'false'
+        run: npm publish
+
+      - name: Read the published version back
+        if: steps.registry.outputs.exists == 'false'
+        env:
+          VERSION: ${{ steps.registry.outputs.publish_version }}
+        run: |
+          set -euo pipefail
+          for _ in 1 2 3 4 5 6; do
+            if npm view "@rosteroni/brand@${VERSION}" version 2>/dev/null; then exit 0; fi
+            sleep 6
+          done
+          echo "::error::published version not readable from the registry"
+          exit 1
+
       - name: Assemble release assets
         run: cd dist && zip -qr "../brand-${VERSION}.zip" . && cd ..
 
-      - name: Upload assets to the existing release
+      - name: Upload assets to the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

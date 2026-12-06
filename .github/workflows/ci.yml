@@ -4,7 +4,6 @@ on:
   pull_request:
   push:
     branches: [main]
-    tags-ignore: ["brand-v*"]
 
 permissions:
   contents: read
@@ -94,10 +93,8 @@ jobs:
     # If the version job itself dies (runner/npm), still build from package.json.
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
-    # Trusted publishing needs OIDC; contents: read is all the build itself needs.
     permissions:
       contents: read
-      id-token: write
     env:
       # The single version computed by the `version` job. Empty if that job died.
       VERSION: ${{ needs.version.outputs.version }}
@@ -110,10 +107,6 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: "24"
-          # This job is where publishing happens, so it is the only place that
-          # configures the npm registry. No token: npm trusted publishing
-          # exchanges the GitHub OIDC token at publish time.
-          registry-url: "https://registry.npmjs.org"
           package-manager-cache: false
 
       - name: Resolve build version
@@ -141,17 +134,13 @@ jobs:
             echo "| field | value |"
             echo "| --- | --- |"
             echo "| computed version (stamped) | \`$VERSION\` |"
-            echo "| package.json version (published) | \`$pkg\` |"
+            echo "| package.json version (current) | \`$pkg\` |"
             echo "| release PR in flight | \`${PENDING:-false}\` |"
             echo "| event | \`${{ github.event_name }}\` |"
             echo ""
-            if [ "${{ github.event_name }}" = "push" ] && [ "${{ github.ref }}" = "refs/heads/main" ]; then
-              echo "A push to \`main\` will publish \`package.json\`'s version to npm if it is not already on the registry."
-            else
-              echo "This run will build and verify only. Nothing is published from pull requests."
-            fi
+            echo "This run builds and verifies only. Publishing is performed by the Release workflow on \`main\`."
             echo ""
-            echo "<sub>On a release PR merge (\`pending=true\`) the computed version equals package.json and is what gets published; on ordinary pushes the computed version is the \`next\` preview and legitimately differs from the already-published package.json version.</sub>"
+            echo "<sub>On a release PR merge (\`pending=true\`) the computed version equals package.json; on ordinary pushes the computed version is the \`next\` preview and legitimately differs from the package.json version.</sub>"
           } >> "$GITHUB_STEP_SUMMARY"
 
       - run: npm ci
@@ -175,9 +164,8 @@ jobs:
           pkg="$(node -p 'require("./package.json").version')"
           # A release PR merge has pending=true: the manifest is already at the
           # release version, so the computed version and package.json are the
-          # same and the artifact we are about to publish is coherent. On an
-          # ordinary push pending=false and the preview (next release) differs
-          # from package.json (already published); no new artifact is published.
+          # same. On an ordinary push pending=false and the preview (next
+          # release) differs from package.json.
           if [ "$PENDING" = "true" ]; then
             test "$pkg" = "$VERSION"
           fi
@@ -188,46 +176,6 @@ jobs:
           name: brand-dist-${{ steps.v.outputs.version }}
           path: dist/
           retention-days: 14
-
-      # Publish exactly the artifact this run built. This is the only place npm
-      # is written to; release.yml only operates release-please and GitHub
-      # Releases. The version published is package.json's version (written by
-      # release-please), never the preview version.
-      - name: Check the registry for an existing publish
-        id: registry
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        run: |
-          set -euo pipefail
-          PUBLISH_VERSION="$(node -p 'require("./package.json").version')"
-          echo "publish_version=$PUBLISH_VERSION" >> "$GITHUB_OUTPUT"
-          if npm view "@rosteroni/brand@${PUBLISH_VERSION}" version >/dev/null 2>&1; then
-            echo "exists=true" >> "$GITHUB_OUTPUT"
-            echo "::notice::@rosteroni/brand@${PUBLISH_VERSION} is already published; skipping npm publish"
-            echo "- npm publish: skipped, \`$PUBLISH_VERSION\` already exists" >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "exists=false" >> "$GITHUB_OUTPUT"
-            echo "- npm publish: \`@rosteroni/brand@$PUBLISH_VERSION\`" >> "$GITHUB_STEP_SUMMARY"
-          fi
-
-      # Trusted publishing: no NODE_AUTH_TOKEN and no secret. The npm CLI
-      # exchanges the GitHub OIDC token for a short-lived publish token and
-      # attaches provenance.
-      - name: Publish to npm
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.registry.outputs.exists == 'false'
-        run: npm publish
-
-      - name: Read the published version back
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.registry.outputs.exists == 'false'
-        env:
-          VERSION: ${{ steps.registry.outputs.publish_version }}
-        run: |
-          set -euo pipefail
-          for i in 1 2 3 4 5 6; do
-            if npm view "@rosteroni/brand@${VERSION}" version 2>/dev/null; then exit 0; fi
-            sleep 6
-          done
-          echo "::error::published version not readable from the registry"
-          exit 1
 
   semantic:
     name: Validate PR title

@@ -1,6 +1,6 @@
 {
   "name": "@rosteroni/brand",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Rosteroni brand assets and design tokens (SVG masters, platform derivatives, tokens)",
   "license": "SEE LICENSE IN LICENSE",
   "type": "module",

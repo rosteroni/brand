@@ -28,8 +28,10 @@ Every emitted file is recorded with a SHA-256 in `dist/manifest.json`.
 Releases are automated with release-please. Merge conventional-commit PRs into
 `main`; release-please opens a release PR that bumps `package.json`,
 `.release-please-manifest.json` and `CHANGELOG.md`. Merging that PR tags
-`brand-vX.Y.Z` and creates the GitHub Release, and the npm package plus the
-release assets (zip + manifest) are published by the CI run for `main`.
+`brand-vX.Y.Z` and creates the GitHub Release. CI runs on every pull request
+and on every push to `main` but never publishes. The Release workflow also runs
+on every push to `main`; when release-please cuts a release it publishes the npm
+package and attaches the release assets (zip + manifest).
 
 Publishing happens only from `main` — a pull request never publishes to npm.
 

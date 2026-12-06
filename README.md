@@ -25,15 +25,28 @@ Every emitted file is recorded with a SHA-256 in `dist/manifest.json`.
 
 ## Release
 
-Tag `brand-vX.Y.Z` on `main`. CI validates, builds, publishes the npm package
-with OIDC provenance, and attaches the zip + manifest to a GitHub Release.
+Releases are automated with release-please. Merge conventional-commit PRs into
+`main`; release-please opens a release PR that bumps `package.json`,
+`.release-please-manifest.json` and `CHANGELOG.md`. Merging that PR tags
+`brand-vX.Y.Z` and creates the GitHub Release, and the npm package plus the
+release assets (zip + manifest) are published by the CI run for `main`.
 
-Version policy:
+Publishing happens only from `main` — a pull request never publishes to npm.
 
-- **major** — visual identity change (new logo/mascot/palette)
-- **minor** — new asset or token added
-- **patch** — correction to an existing asset
+Squash-merge with the PR title as the commit subject. Do not tag by hand.
 
+Version mapping while `< 1.0.0`:
+
+| PR title | Bump | Example |
+| --- | --- | --- |
+| `fix:`, `perf:`, `revert:` | patch | 0.1.0 → 0.1.1 |
+| `feat:` | patch (`bump-patch-for-minor-pre-major`) | 0.1.0 → 0.1.1 |
+| `feat!:`, or any type with a `BREAKING CHANGE:` footer | minor | 0.1.0 → 0.2.0 |
+| `docs:`, `chore:`, `ci:`, `test:`, `build:`, `style:`, `refactor:` | none | no release |
+
+`feat!:` is the canonical way to signal a visual-identity change; a
+`BREAKING CHANGE:` footer is accepted as a secondary path. To request an
+explicit version, add a `Release-As: X.Y.Z` footer to a commit on `main`.
 Published versions are immutable. Never reuse a version number.
 
 ## Consuming

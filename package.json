@@ -39,10 +39,12 @@
   "scripts": {
     "validate": "node scripts/validate.mjs",
     "build": "npm run validate && node scripts/build.mjs",
-    "verify": "node scripts/verify.mjs"
+    "verify": "node scripts/verify.mjs",
+    "version:next": "node scripts/next-version.mjs --json"
   },
   "devDependencies": {
-    "style-dictionary": "^5.8.0",
-    "@resvg/resvg-js": "^2.6.2"
+    "@resvg/resvg-js": "^2.6.2",
+    "release-please": "17.12.0",
+    "style-dictionary": "^5.8.0"
   }
 }

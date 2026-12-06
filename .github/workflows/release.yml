@@ -2,36 +2,93 @@ name: Release
 
 on:
   push:
-    tags: ["brand-v*"]
+    branches: [main]
+  release:
+    types: [published]
 
 permissions:
-  contents: write   # create the GitHub Release
-  id-token: write   # OIDC for npm trusted publishing
+  contents: read
+
+concurrency:
+  group: release-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
-  release:
+  release-please:
+    name: Release Please
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      # GITHUB_TOKEN-created PRs and releases do not trigger other workflows.
+      # An App token makes release PRs run CI and makes the release fire
+      # `release: published` for the asset job below.
+      - name: Mint a GitHub App token
+        id: app
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.ROSTERONI_APP_CLIENT_ID }}
+          private-key: ${{ secrets.ROSTERONI_APP_PRIVATE_KEY }}
+          owner: rosteroni
+          repositories: brand
+          permission-contents: write
+          permission-pull-requests: write
+          permission-issues: write
 
-      - uses: actions/setup-node@v6
+      - uses: googleapis/release-please-action@v5
+        id: release
+        with:
+          token: ${{ steps.app.outputs.token }}
+          target-branch: main
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+
+      - name: Summarise
+        if: always()
+        run: |
+          {
+            echo "## Release Please"
+            echo ""
+            echo "- release created: \`${{ steps.release.outputs.release_created }}\`"
+            echo "- tag: \`${{ steps.release.outputs.tag_name }}\`"
+            echo "- releases: \`${{ steps.release.outputs.releases_created }}\`"
+            echo "- paths: \`${{ steps.release.outputs.paths_released }}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  assets:
+    name: Attach release assets
+    if: >-
+      github.event_name == 'release' &&
+      startsWith(github.event.release.tag_name || '', 'brand-v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # attach assets to the existing release
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.release.tag_name }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
         with:
           node-version: "24"
-          registry-url: "https://registry.npmjs.org"
           package-manager-cache: false
 
-      - run: npm ci
-
-      - name: Derive version from tag
-        run: |
-          VERSION="${GITHUB_REF_NAME#brand-v}"
-          node -e "const fs=require('fs');const p=JSON.parse(fs.readFileSync('package.json'));p.version=process.env.VERSION;fs.writeFileSync('package.json',JSON.stringify(p,null,2)+'\n')"
-          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+      - name: Derive version from the release tag
         env:
-          VERSION: ${{ github.ref_name }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+          VERSION="${TAG#brand-v}"
+          if ! printf '%s' "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$'; then
+            echo "::error::tag $TAG does not carry a semver version"
+            exit 1
+          fi
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "TAG=$TAG" >> "$GITHUB_ENV"
+          echo "### Attaching assets for \`@rosteroni/brand@$VERSION\` from \`$TAG\`" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Validate
-        run: npm run validate
+      - run: npm ci
 
       - name: Build
         run: npm run build
@@ -39,29 +96,18 @@ jobs:
       - name: Verify manifest
         run: npm run verify
 
-      # Trusted publishing: no NODE_AUTH_TOKEN, no secret. npm CLI exchanges the
-      # GitHub OIDC token for a short-lived publish token and attaches provenance.
-      - name: Publish to npm
-        run: npm publish
-
-      - name: Read the published version back
+      - name: Assert the tree matches the tag
         run: |
-          for i in 1 2 3 4 5 6; do
-            if npm view "@rosteroni/brand@${VERSION}" version 2>/dev/null; then exit 0; fi
-            sleep 6
-          done
-          echo "::error::published version not readable from the registry"
-          exit 1
+          set -euo pipefail
+          test "$(node -p 'require("./package.json").version')" = "$VERSION"
+          test "$(cat dist/VERSION)" = "$VERSION"
+          test "$(node -p 'require("./dist/manifest.json").version')" = "$VERSION"
 
       - name: Assemble release assets
         run: cd dist && zip -qr "../brand-${VERSION}.zip" . && cd ..
 
-      - name: Publish GitHub Release
+      - name: Upload assets to the existing release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "brand-v${VERSION}" \
-            "brand-${VERSION}.zip" \
-            "dist/manifest.json" \
-            --title "brand v${VERSION}" \
-            --generate-notes
+          gh release upload "$TAG" "brand-${VERSION}.zip" "dist/manifest.json" --clobber
